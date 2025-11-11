@@ -1,0 +1,80 @@
+===============================================
+    GUIA COMPLETO - Xiaomi Poco X7 Pro
+===============================================
+
+🔧 PROBLEMA IDENTIFICADO:
+   ADB (Android Debug Bridge) não está instalado no seu sistema.
+
+📱 SOLUÇÃO PARA XIAOMI POCO X7 PRO:
+
+1️⃣ PREPARAR O CELULAR:
+   
+   A) ATIVAR OPÇÕES DO DESENVOLVEDOR:
+      - Configurações → Sobre o telefone
+      - Toque 7 vezes em "Versão MIUI" ou "Número da versão"
+      - Aparecerá "Você agora é um desenvolvedor!"
+
+   B) CONFIGURAR DEPURAÇÃO USB:
+      - Configurações → Configurações adicionais → Opções do desenvolvedor
+      - Ativar "Depuração USB"
+      - Ativar "Instalar via USB" (IMPORTANTE para Xiaomi)
+      - Ativar "Verificação de segurança USB"
+
+   C) CONFIGURAÇÕES DE SEGURANÇA:
+      - Configurações → Privacidade e segurança → Fontes desconhecidas
+      - Permitir instalação de "Arquivos"
+
+2️⃣ INSTALAÇÃO MANUAL (RECOMENDADO):
+
+   A) GERAR APK:
+      - Execute: build-android.bat
+      - Aguarde a compilação
+
+   B) TRANSFERIR APK:
+      - Execute: open-apk-folder.bat
+      - Copie "android-debug.apk" para o celular
+      - (Via cabo USB, Google Drive, WhatsApp, etc.)
+
+   C) INSTALAR NO CELULAR:
+      - Abra o arquivo APK no celular
+      - Toque em "Instalar"
+      - Se aparecer aviso de segurança, toque em "Instalar assim mesmo"
+
+3️⃣ INSTALAR ADB (OPCIONAL - Para instalação automática):
+
+   A) BAIXAR PLATFORM TOOLS:
+      - https://developer.android.com/studio/releases/platform-tools
+      - Extrair em C:\platform-tools\
+
+   B) ADICIONAR AO PATH:
+      - Sistema → Configurações avançadas → Variáveis de ambiente
+      - Adicionar C:\platform-tools\ ao PATH
+
+   C) TESTAR:
+      - Abrir novo PowerShell
+      - Executar: adb devices
+
+4️⃣ PROBLEMAS COMUNS XIAOMI:
+
+   ❌ "App não instalado" → Ativar "Instalar via USB"
+   ❌ "Fonte desconhecida" → Configurar fontes desconhecidas
+   ❌ "Verificação de segurança" → Ativar verificação USB
+   ❌ MIUI bloqueia → Desativar "MIUI Optimization" (avançado)
+
+5️⃣ ARQUIVOS CRIADOS:
+
+   - build-android.bat    → Gera o APK
+   - install-xiaomi.bat   → Instalação específica Xiaomi
+   - open-apk-folder.bat  → Abre pasta do APK
+   - check-xiaomi.bat     → Diagnóstico (precisa ADB)
+
+===============================================
+🎯 MÉTODO MAIS FÁCIL: INSTALAÇÃO MANUAL
+===============================================
+
+1. Execute: build-android.bat
+2. Execute: open-apk-folder.bat  
+3. Copie android-debug.apk para o celular
+4. Instale manualmente no celular
+
+SUCESSO! 🎮🏒

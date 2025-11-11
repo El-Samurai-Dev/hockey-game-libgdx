@@ -1,0 +1,50 @@
+# Gradle
+.gradle/
+build/
+gradle-app.setting
+
+# Java
+*.class
+*.jar
+*.war
+*.ear
+hs_err_pid*
+
+# IDE
+.idea/
+*.iml
+*.iws
+*.ipr
+.vscode/
+.settings/
+.classpath
+.project
+bin/
+
+# Android
+local.properties
+*.apk
+*.ap_
+*.dex
+android/build/
+android/.gradle/
+
+# Desktop
+desktop/build/
+desktop/.gradle/
+
+# Core
+core/build/
+core/.gradle/
+
+# OS
+.DS_Store
+Thumbs.db
+*~
+
+# Logs
+*.log
+
+# Generated files
+android/gen/
+android/out/
