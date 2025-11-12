@@ -64,6 +64,14 @@ public class Paddle {
     }
     
     public void update(float deltaTime, boolean[] keys) {
+        // Atualizar tempo de congelamento
+        updateFreezeTime(deltaTime);
+        
+        // SE ESTÁ CONGELADO, NÃO PODE SE MOVER!
+        if (isFrozen()) {
+            return;
+        }
+        
         // SE É IA, NÃO MEXER NA POSIÇÃO!
         if (controlledByAI) {
             return;

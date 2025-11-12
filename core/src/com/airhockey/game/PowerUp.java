@@ -50,32 +50,40 @@ public class PowerUp {
         this.position = new Vector2(x, y);
     }
     
+    // Variável estática para alternar spawns justos
+    private static int lastSpawnSide = 0; // 0 = centro, 1 = esquerda, 2 = direita
+    
     public static PowerUp createRandom(float worldWidth, float worldHeight) {
         PowerUpType[] types = PowerUpType.values();
         PowerUpType randomType = types[MathUtils.random(types.length - 1)];
         
-        // Distribuição mais equilibrada pelo campo
-        // 40% chance de spawnar no centro
-        // 30% chance de spawnar no lado esquerdo (jogador 1)
-        // 30% chance de spawnar no lado direito (jogador 2)
+        // Distribuição alternada e justa pelo campo
+        // Alterna entre centro, lado esquerdo e lado direito
         float x, y;
-        float random = MathUtils.random();
         
-        if (random < 0.4f) {
-            // Centro do campo (40% chance)
-            x = MathUtils.random(worldWidth * 0.4f, worldWidth * 0.6f);
-        } else if (random < 0.7f) {
-            // Lado esquerdo (30% chance)
-            x = MathUtils.random(worldWidth * 0.15f, worldWidth * 0.4f);
-        } else {
-            // Lado direito (30% chance)
-            x = MathUtils.random(worldWidth * 0.6f, worldWidth * 0.85f);
+        lastSpawnSide = (lastSpawnSide + 1) % 3;
+        
+        switch (lastSpawnSide) {
+            case 0:
+                // Centro do campo (33% chance)
+                x = MathUtils.random(worldWidth * 0.42f, worldWidth * 0.58f);
+                System.out.println("🎁 Power-up " + randomType.getIcon() + " spawn no CENTRO");
+                break;
+            case 1:
+                // Lado esquerdo - Jogador 1 (33% chance)
+                x = MathUtils.random(worldWidth * 0.15f, worldWidth * 0.42f);
+                System.out.println("🎁 Power-up " + randomType.getIcon() + " spawn no lado do JOGADOR 1");
+                break;
+            case 2:
+            default:
+                // Lado direito - Jogador 2 (33% chance)
+                x = MathUtils.random(worldWidth * 0.58f, worldWidth * 0.85f);
+                System.out.println("🎁 Power-up " + randomType.getIcon() + " spawn no lado do JOGADOR 2");
+                break;
         }
         
         // Y sempre bem distribuído
         y = MathUtils.random(worldHeight * 0.2f, worldHeight * 0.8f);
-        
-        System.out.println("🎁 Power-up " + randomType.getIcon() + " spawn em X=" + (int)x + " (centro=" + (worldWidth/2) + ")");
         
         return new PowerUp(randomType, x, y);
     }
@@ -193,43 +201,43 @@ public class PowerUp {
                 
             case BIG_PADDLE:
                 if (toPlayer1) {
-                    paddle1.setRadiusMultiplier(2.0f); // Aumentado de 1.5x para 2.0x
-                    System.out.println("⬆️ Jogador 1 ficou MUITO MAIOR! (2x)");
+                    paddle1.setRadiusMultiplier(4.0f); // DRASTICAMENTE MAIOR (400%)
+                    System.out.println("⬆️ Jogador 1 ficou GIGANTE! (4x)");
                 } else {
-                    paddle2.setRadiusMultiplier(2.0f);
-                    System.out.println("⬆️ Jogador 2 ficou MUITO MAIOR! (2x)");
+                    paddle2.setRadiusMultiplier(4.0f);
+                    System.out.println("⬆️ Jogador 2 ficou GIGANTE! (4x)");
                 }
                 break;
                 
             case SMALL_PADDLE:
                 // Aplicar ao adversário
                 if (toPlayer1) {
-                    paddle2.setRadiusMultiplier(0.4f); // Diminuído de 0.6x para 0.4x
-                    System.out.println("⬇️ Jogador 2 ficou MUITO MENOR! (0.4x)");
+                    paddle2.setRadiusMultiplier(0.15f); // DRASTICAMENTE MENOR (15% do tamanho)
+                    System.out.println("⬇️ Jogador 2 ficou MINÚSCULO! (0.15x)");
                 } else {
-                    paddle1.setRadiusMultiplier(0.4f);
-                    System.out.println("⬇️ Jogador 1 ficou MUITO MENOR! (0.4x)");
+                    paddle1.setRadiusMultiplier(0.15f);
+                    System.out.println("⬇️ Jogador 1 ficou MINÚSCULO! (0.15x)");
                 }
                 break;
                 
             case BIG_PUCK:
-                puck.setRadiusMultiplier(2.0f); // Aumentado de 1.5x para 2.0x
-                System.out.println("🔴 Disco ficou MUITO GRANDE! (2x)");
+                puck.setRadiusMultiplier(3.5f); // DRASTICAMENTE GRANDE (350%)
+                System.out.println("🔴 Disco ficou GIGANTE! (3.5x)");
                 break;
                 
             case SMALL_PUCK:
-                puck.setRadiusMultiplier(0.4f); // Diminuído de 0.7x para 0.4x
-                System.out.println("⚪ Disco ficou MUITO PEQUENO! (0.4x)");
+                puck.setRadiusMultiplier(0.2f); // DRASTICAMENTE PEQUENO (20%)
+                System.out.println("⚪ Disco ficou MICROSCÓPICO! (0.2x)");
                 break;
                 
             case FREEZE:
                 // Congelar adversário temporariamente
                 if (toPlayer1) {
-                    paddle2.freeze(5f); // Aumentado de 3s para 5s
-                    System.out.println("❄️ Jogador 2 CONGELADO por 5 segundos!");
+                    paddle2.freeze(8f); // Aumentado para 8 segundos
+                    System.out.println("❄️ Jogador 2 CONGELADO por 8 segundos!");
                 } else {
-                    paddle1.freeze(5f);
-                    System.out.println("❄️ Jogador 1 CONGELADO por 5 segundos!");
+                    paddle1.freeze(8f);
+                    System.out.println("❄️ Jogador 1 CONGELADO por 8 segundos!");
                 }
                 break;
                 

@@ -15,7 +15,13 @@ public class AchievementSystem {
         CLOSE_CALL("Close Call", "Vença por apenas 1 gol de diferença", "😅"),
         DOMINATION("Dominação Total", "Vença por 5+ gols de diferença", "💪"),
         LAST_SECOND("Last Second Winner", "Marque gol nos últimos 5 segundos", "⏰"),
-        PERFECT_GAME("Perfect Game", "Vença sem que o adversário toque no puck", "✨");
+        PERFECT_GAME("Perfect Game", "Vença sem que o adversário toque no puck", "✨"),
+        // Novas conquistas baseadas em estatísticas
+        VETERAN("Veterano", "Jogue 50 partidas", "🎖️"),
+        MASTER("Mestre", "Vença 100 partidas", "🥇"),
+        SHARPSHOOTER("Atirador", "Marque 500 gols", "🎯"),
+        UNSTOPPABLE("Imparável", "Ganhe 10 partidas seguidas", "🔥"),
+        COLLECTOR("Colecionador", "Desbloqueie 75% das conquistas", "📦");
         
         private String name;
         private String description;
@@ -34,6 +40,9 @@ public class AchievementSystem {
     
     private HashMap<Achievement, Boolean> unlockedAchievements;
     private ArrayList<Achievement> justUnlocked;
+    private AchievementDatabase database;
+    private String player1Name;
+    private String player2Name;
     
     // Tracking stats
     private int consecutiveGoals = 0;
@@ -47,10 +56,51 @@ public class AchievementSystem {
     public AchievementSystem() {
         unlockedAchievements = new HashMap<>();
         justUnlocked = new ArrayList<>();
+        database = new AchievementDatabase();
         
         // Inicializar todos como não desbloqueados
         for (Achievement achievement : Achievement.values()) {
             unlockedAchievements.put(achievement, false);
+        }
+    }
+    
+    public void setPlayerNames(String player1Name, String player2Name) {
+        this.player1Name = player1Name;
+        this.player2Name = player2Name;
+        
+        // Carregar conquistas já desbloqueadas do banco de dados
+        loadPlayerAchievements(player1Name);
+        loadPlayerAchievements(player2Name);
+    }
+    
+    private void loadPlayerAchievements(String playerName) {
+        if (playerName == null || playerName.isEmpty()) return;
+        
+        AchievementDatabase.PlayerAchievements playerData = database.getPlayerData(playerName);
+        
+        // Verificar conquistas baseadas em estatísticas
+        checkStatisticsAchievements(playerData);
+    }
+    
+    private void checkStatisticsAchievements(AchievementDatabase.PlayerAchievements playerData) {
+        // Veterano - 50 partidas
+        if (playerData.getTotalMatches() >= 50) {
+            playerData.unlockAchievement(Achievement.VETERAN);
+        }
+        
+        // Mestre - 100 vitórias
+        if (playerData.getTotalWins() >= 100) {
+            playerData.unlockAchievement(Achievement.MASTER);
+        }
+        
+        // Atirador - 500 gols
+        if (playerData.getTotalGoals() >= 500) {
+            playerData.unlockAchievement(Achievement.SHARPSHOOTER);
+        }
+        
+        // Colecionador - 75% das conquistas
+        if (playerData.getCompletionPercentage() >= 75f) {
+            playerData.unlockAchievement(Achievement.COLLECTOR);
         }
     }
     
@@ -76,11 +126,10 @@ public class AchievementSystem {
         
         if (!firstBloodTaken) {
             firstBloodTaken = true;
-            unlockAchievement(Achievement.FIRST_BLOOD);
+            unlockAchievementForPlayer(scorer, Achievement.FIRST_BLOOD);
         }
         
         // Calcular déficit
-        int deficit = Math.abs(player1Score - player2Score);
         if (player1Score < player2Score) {
             maxDeficit = Math.max(maxDeficit, player2Score - player1Score);
         } else if (player2Score < player1Score) {
@@ -91,15 +140,15 @@ public class AchievementSystem {
         
         // Check achievements
         if (consecutiveGoals >= 3) {
-            unlockAchievement(Achievement.HAT_TRICK);
+            unlockAchievementForPlayer(scorer, Achievement.HAT_TRICK);
         }
         
         if (puckSpeed > 600f) {
-            unlockAchievement(Achievement.SPEED_DEMON);
+            unlockAchievementForPlayer(scorer, Achievement.SPEED_DEMON);
         }
         
         if (timeRemaining <= 5f) {
-            unlockAchievement(Achievement.LAST_SECOND);
+            unlockAchievementForPlayer(scorer, Achievement.LAST_SECOND);
         }
     }
     
@@ -113,35 +162,54 @@ public class AchievementSystem {
     
     public void onMatchEnd(int player1Score, int player2Score, boolean player1Won) {
         int scoreDiff = Math.abs(player1Score - player2Score);
+        String winnerName = player1Won ? player1Name : player2Name;
         
         // Clean Sheet
         if (player1Won && player2Score == 0 && cleanSheetActive) {
-            unlockAchievement(Achievement.CLEAN_SHEET);
+            unlockAchievementForPlayer(player1Name, Achievement.CLEAN_SHEET);
         }
         
         // Shutout 5-0
         if (player1Won && player1Score >= 5 && player2Score == 0) {
-            unlockAchievement(Achievement.SHUTOUT);
+            unlockAchievementForPlayer(player1Name, Achievement.SHUTOUT);
         }
         
         // Close Call
         if (scoreDiff == 1) {
-            unlockAchievement(Achievement.CLOSE_CALL);
+            unlockAchievementForPlayer(winnerName, Achievement.CLOSE_CALL);
         }
         
         // Domination
         if (scoreDiff >= 5) {
-            unlockAchievement(Achievement.DOMINATION);
+            unlockAchievementForPlayer(winnerName, Achievement.DOMINATION);
         }
         
         // Comeback King
         if (player1Won && maxDeficit >= 3) {
-            unlockAchievement(Achievement.COMEBACK_KING);
+            unlockAchievementForPlayer(player1Name, Achievement.COMEBACK_KING);
         }
         
         // Perfect Game
         if (player1Won && opponentTouches == 0) {
-            unlockAchievement(Achievement.PERFECT_GAME);
+            unlockAchievementForPlayer(player1Name, Achievement.PERFECT_GAME);
+        }
+        
+        // Atualizar estatísticas no banco de dados
+        if (database != null) {
+            database.updatePlayerStats(player1Name, player1Won, player1Score);
+            database.updatePlayerStats(player2Name, !player1Won, player2Score);
+            
+            // Verificar conquistas baseadas em estatísticas após atualização
+            checkStatisticsAchievements(database.getPlayerData(player1Name));
+            checkStatisticsAchievements(database.getPlayerData(player2Name));
+            
+            // Salvar banco de dados
+            database.saveDatabase();
+            
+            // Imprimir perfis dos jogadores (apenas no console)
+            System.out.println("\n📊 PERFIS DOS JOGADORES APÓS PARTIDA:");
+            database.printPlayerProfile(player1Name);
+            database.printPlayerProfile(player2Name);
         }
     }
     
@@ -151,6 +219,34 @@ public class AchievementSystem {
             justUnlocked.add(achievement);
             System.out.println("🏆 CONQUISTA DESBLOQUEADA: " + achievement.getIcon() + " " + achievement.getName());
         }
+    }
+    
+    private void unlockAchievementForPlayer(String playerName, Achievement achievement) {
+        if (playerName == null || playerName.isEmpty()) return;
+        
+        // Desbloquear na sessão atual
+        if (!unlockedAchievements.get(achievement)) {
+            unlockedAchievements.put(achievement, true);
+            justUnlocked.add(achievement);
+        }
+        
+        // Salvar no banco de dados
+        if (database != null) {
+            database.unlockAchievementForPlayer(playerName, achievement);
+        }
+    }
+    
+    public void printLeaderboard() {
+        if (database != null) {
+            database.printLeaderboard();
+        }
+    }
+    
+    public HashMap<String, AchievementDatabase.PlayerAchievements> getAllPlayersData() {
+        if (database != null) {
+            return database.getAllPlayers();
+        }
+        return new HashMap<>();
     }
     
     public ArrayList<Achievement> getJustUnlocked() {

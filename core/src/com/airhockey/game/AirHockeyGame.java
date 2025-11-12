@@ -30,6 +30,7 @@ public class AirHockeyGame extends ApplicationAdapter {
         MENU_CONFIGURACOES,
         MENU_NOMES,
         MENU_CORES,
+        MENU_RANKING,
         SINGLE_PLAYER,
         MULTIPLAYER,
         CONFIGURACOES,
@@ -62,6 +63,7 @@ public class AirHockeyGame extends ApplicationAdapter {
     private ParticleSystem particleSystem;
     private ScreenShake screenShake;
     private AchievementSystem achievementSystem;
+    private AchievementNotificationRenderer achievementRenderer;
     private GameMode gameMode;
     private Statistics statistics;
     private ArrayList<PowerUp> activePowerUps;
@@ -179,6 +181,7 @@ public class AirHockeyGame extends ApplicationAdapter {
         particleSystem = new ParticleSystem();
         screenShake = new ScreenShake();
         achievementSystem = new AchievementSystem();
+        achievementRenderer = new AchievementNotificationRenderer();
         gameMode = new GameMode();
         statistics = new Statistics();
         activePowerUps = new ArrayList<PowerUp>();
@@ -248,6 +251,9 @@ public class AirHockeyGame extends ApplicationAdapter {
                 break;
             case MENU_CORES:
                 renderColorMenu();
+                break;
+            case MENU_RANKING:
+                renderRankingMenu();
                 break;
             case SINGLE_PLAYER:
             case MULTIPLAYER:
@@ -335,7 +341,8 @@ public class AirHockeyGame extends ApplicationAdapter {
         if (Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)) {
             if (currentState == GameState.SINGLE_PLAYER || currentState == GameState.MULTIPLAYER || currentState == GameState.PAUSADO) {
                 backToMainMenu();
-            } else if (currentState == GameState.MENU_CONFIGURACOES || currentState == GameState.MENU_NOMES) {
+            } else if (currentState == GameState.MENU_CONFIGURACOES || currentState == GameState.MENU_NOMES || 
+                      currentState == GameState.MENU_CORES || currentState == GameState.MENU_RANKING) {
                 currentState = GameState.MENU_PRINCIPAL;
                 editingPlayer1Name = false;
                 editingPlayer2Name = false;
@@ -371,6 +378,22 @@ public class AirHockeyGame extends ApplicationAdapter {
             if (gameMode.getCurrentMode() == GameMode.Mode.SURVIVAL && puck != null) {
                 float survivalMultiplier = gameMode.getSurvivalSpeedMultiplier();
                 puck.setSpeedMultiplier(puckSpeed * survivalMultiplier);
+            }
+        }
+        
+        // Atualizar renderer de conquistas
+        if (achievementRenderer != null) {
+            achievementRenderer.update(deltaTime);
+            
+            // Verificar novas conquistas para exibir
+            if (achievementSystem != null) {
+                ArrayList<AchievementSystem.Achievement> newAchievements = achievementSystem.getJustUnlocked();
+                for (AchievementSystem.Achievement achievement : newAchievements) {
+                    achievementRenderer.addNotification(achievement);
+                }
+                if (!newAchievements.isEmpty()) {
+                    achievementSystem.clearJustUnlocked();
+                }
             }
         }
         
@@ -525,6 +548,12 @@ public class AirHockeyGame extends ApplicationAdapter {
                     biggestLoseScore = loserScore;
                     biggestWinPlayer = score.getWinner();
                 }
+            }
+            
+            // Processar conquistas da partida
+            if (achievementSystem != null) {
+                boolean player1Won = p1Points > p2Points;
+                achievementSystem.onMatchEnd(p1Points, p2Points, player1Won);
             }
         }
     }
@@ -699,6 +728,11 @@ public class AirHockeyGame extends ApplicationAdapter {
             score.reset();
             score.setPlayerNames(player1Name, player2Name);
         }
+        
+        // Configurar nomes no sistema de conquistas
+        if (achievementSystem != null) {
+            achievementSystem.setPlayerNames(player1Name, player2Name);
+        }
         resetPositions();
         gameTime = 0f;
         timerActive = true;
@@ -863,11 +897,15 @@ public class AirHockeyGame extends ApplicationAdapter {
         font.setColor(Color.YELLOW);
         drawCenteredText("5 - CORES DO JOGO", WORLD_WIDTH/2, WORLD_HEIGHT/2 - 100);
         
+        // "6 - RANKING DE JOGADORES"
+        font.setColor(Color.GOLD);
+        drawCenteredText("6 - RANKING DE JOGADORES", WORLD_WIDTH/2, WORLD_HEIGHT/2 - 140);
+        
         // Informações atuais
         font.setColor(Color.GRAY);
         drawCenteredText("Dificuldade: " + getDifficultyName() + " | Velocidade: " + getSpeedName(), 
-                        WORLD_WIDTH/2, WORLD_HEIGHT/2 - 160);
-        drawCenteredText(player1Name + " vs " + player2Name, WORLD_WIDTH/2, WORLD_HEIGHT/2 - 190);
+                        WORLD_WIDTH/2, WORLD_HEIGHT/2 - 180);
+        drawCenteredText(player1Name + " vs " + player2Name, WORLD_WIDTH/2, WORLD_HEIGHT/2 - 210);
         
         batch.end();
     }
@@ -1203,55 +1241,9 @@ public class AirHockeyGame extends ApplicationAdapter {
         batch.end();
     }
     
-    private float achievementNotificationTime = 0f;
-    private ArrayList<AchievementSystem.Achievement> pendingAchievements = new ArrayList<>();
-    
     private void renderAchievementNotifications() {
-        if (achievementSystem == null) return;
-        
-        // Adicionar novas conquistas à fila
-        ArrayList<AchievementSystem.Achievement> newAchievements = achievementSystem.getJustUnlocked();
-        if (!newAchievements.isEmpty()) {
-            pendingAchievements.addAll(newAchievements);
-            achievementSystem.clearJustUnlocked();
-            achievementNotificationTime = 5f; // Mostrar por 5 segundos
-            
-            if (soundManager != null) {
-                soundManager.playAchievementSound();
-            }
-        }
-        
-        // Renderizar conquistas pendentes
-        if (!pendingAchievements.isEmpty() && achievementNotificationTime > 0) {
-            achievementNotificationTime -= Gdx.graphics.getDeltaTime();
-            
-            // Fundo
-            shapeRenderer.begin(ShapeRenderer.ShapeType.Filled);
-            shapeRenderer.setColor(0.2f, 0.2f, 0.2f, 0.9f);
-            shapeRenderer.rect(WORLD_WIDTH/2 - 250, WORLD_HEIGHT - 150, 500, 100);
-            shapeRenderer.end();
-            
-            // Texto
-            batch.begin();
-            font.setColor(Color.GOLD);
-            font.getData().setScale(1.8f);
-            drawCenteredText("🏆 CONQUISTA DESBLOQUEADA!", WORLD_WIDTH/2, WORLD_HEIGHT - 70);
-            
-            font.setColor(Color.WHITE);
-            font.getData().setScale(1.5f);
-            AchievementSystem.Achievement achievement = pendingAchievements.get(0);
-            drawCenteredText(achievement.getIcon() + " " + achievement.getName(), WORLD_WIDTH/2, WORLD_HEIGHT - 105);
-            
-            font.getData().setScale(1.2f);
-            font.setColor(Color.LIGHT_GRAY);
-            drawCenteredText(achievement.getDescription(), WORLD_WIDTH/2, WORLD_HEIGHT - 130);
-            
-            font.getData().setScale(2f);
-            batch.end();
-            
-            if (achievementNotificationTime <= 0) {
-                pendingAchievements.clear();
-            }
+        if (achievementRenderer != null) {
+            achievementRenderer.render(batch, shapeRenderer, font, WORLD_WIDTH, WORLD_HEIGHT);
         }
     }
     
@@ -1435,6 +1427,8 @@ public class AirHockeyGame extends ApplicationAdapter {
                 currentState = GameState.MENU_NOMES;
             } else if (Gdx.input.isKeyJustPressed(Input.Keys.NUM_5)) {
                 currentState = GameState.MENU_CORES;
+            } else if (Gdx.input.isKeyJustPressed(Input.Keys.NUM_6)) {
+                currentState = GameState.MENU_RANKING;
             } else if (Gdx.input.isKeyJustPressed(Input.Keys.SPACE)) {
                 currentState = GameState.MENU_MODOS_JOGO; // Atalho para seleção de modo
                 singlePlayerMode = true;
@@ -1572,6 +1566,202 @@ public class AirHockeyGame extends ApplicationAdapter {
     }
     
 
+    
+    private void renderRankingMenu() {
+        // Renderizar fundo do campo como base
+        renderField();
+        
+        // Overlay semi-transparente para dar destaque ao texto
+        shapeRenderer.begin(ShapeRenderer.ShapeType.Filled);
+        shapeRenderer.setColor(0, 0, 0, 0.8f);
+        shapeRenderer.rect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
+        shapeRenderer.end();
+        
+        batch.begin();
+        
+        // Título principal
+        font.setColor(Color.GOLD);
+        font.getData().setScale(3.0f);
+        drawCenteredText("🏆 RANKING DE JOGADORES 🏆", WORLD_WIDTH/2, WORLD_HEIGHT - 50);
+        font.getData().setScale(2f);
+        
+        if (achievementSystem != null) {
+            java.util.HashMap<String, AchievementDatabase.PlayerAchievements> players = 
+                achievementSystem.getAllPlayersData();
+            
+            if (players.isEmpty()) {
+                // Fundo para a mensagem
+                batch.end();
+                shapeRenderer.begin(ShapeRenderer.ShapeType.Filled);
+                shapeRenderer.setColor(0.1f, 0.1f, 0.1f, 0.8f);
+                shapeRenderer.rect(WORLD_WIDTH/2 - 300, WORLD_HEIGHT/2 - 80, 600, 160);
+                shapeRenderer.end();
+                
+                shapeRenderer.begin(ShapeRenderer.ShapeType.Line);
+                shapeRenderer.setColor(Color.GOLD);
+                shapeRenderer.rect(WORLD_WIDTH/2 - 300, WORLD_HEIGHT/2 - 80, 600, 160);
+                shapeRenderer.end();
+                batch.begin();
+                
+                // Nenhum jogador encontrado
+                font.setColor(Color.GOLD);
+                font.getData().setScale(2.0f);
+                drawCenteredText("RANKING VAZIO", WORLD_WIDTH/2, WORLD_HEIGHT/2 + 40);
+                
+                font.setColor(Color.WHITE);
+                font.getData().setScale(1.5f);
+                drawCenteredText("Jogue algumas partidas para aparecer aqui!", WORLD_WIDTH/2, WORLD_HEIGHT/2);
+                
+                font.setColor(Color.CYAN);
+                font.getData().setScale(1.3f);
+                drawCenteredText("Desbloqueie conquistas e compete com outros jogadores!", WORLD_WIDTH/2, WORLD_HEIGHT/2 - 30);
+                
+                font.getData().setScale(2f);
+            } else {
+                // Fundo da tabela MUITO MAIOR para melhor legibilidade
+                batch.end();
+                shapeRenderer.begin(ShapeRenderer.ShapeType.Filled);
+                shapeRenderer.setColor(0.1f, 0.1f, 0.1f, 0.8f);
+                shapeRenderer.rect(30, WORLD_HEIGHT - 500, WORLD_WIDTH - 60, 380);
+                shapeRenderer.end();
+                
+                // Borda da tabela
+                shapeRenderer.begin(ShapeRenderer.ShapeType.Line);
+                shapeRenderer.setColor(Color.GOLD);
+                shapeRenderer.rect(30, WORLD_HEIGHT - 500, WORLD_WIDTH - 60, 380);
+                shapeRenderer.rect(32, WORLD_HEIGHT - 498, WORLD_WIDTH - 64, 376);
+                shapeRenderer.end();
+                
+                batch.begin();
+                
+                // Cabeçalho da tabela
+                font.setColor(Color.GOLD);
+                font.getData().setScale(1.8f);
+                drawCenteredText("CLASSIFICACAO GERAL", WORLD_WIDTH/2, WORLD_HEIGHT - 100);
+                
+                font.setColor(Color.CYAN);
+                font.getData().setScale(1.1f);
+                // Cabeçalho com posições bem espaçadas
+                font.draw(batch, "POS", 60, WORLD_HEIGHT - 130);
+                font.draw(batch, "JOGADOR", 130, WORLD_HEIGHT - 130);
+                font.draw(batch, "CONQUISTAS", 280, WORLD_HEIGHT - 130);
+                font.draw(batch, "PARTIDAS", 420, WORLD_HEIGHT - 130);
+                font.draw(batch, "VITORIAS", 520, WORLD_HEIGHT - 130);
+                font.draw(batch, "GOLS", 620, WORLD_HEIGHT - 130);
+                font.draw(batch, "TAXA", 700, WORLD_HEIGHT - 130);
+                
+                // Linha separadora abaixo dos cabeçalhos
+                font.setColor(Color.YELLOW);
+                font.getData().setScale(0.8f);
+                String separator = "=".repeat(90);
+                font.draw(batch, separator, 60, WORLD_HEIGHT - 155);
+                
+                // Ordenar jogadores por número de conquistas (decrescente)
+                java.util.List<AchievementDatabase.PlayerAchievements> sortedPlayers = 
+                    new java.util.ArrayList<>(players.values());
+                sortedPlayers.sort((a, b) -> Integer.compare(b.getUnlockedCount(), a.getUnlockedCount()));
+                
+                // Exibir top 8 jogadores
+                int maxPlayers = Math.min(8, sortedPlayers.size());
+                float startY = WORLD_HEIGHT - 180;
+                
+                for (int i = 0; i < maxPlayers; i++) {
+                    AchievementDatabase.PlayerAchievements player = sortedPlayers.get(i);
+                    float yPos = startY - (i * 35);
+                    
+                    // Alternar cores para melhor legibilidade
+                    if (i % 2 == 0) {
+                        font.setColor(Color.WHITE);
+                    } else {
+                        font.setColor(Color.LIGHT_GRAY);
+                    }
+                    
+                    font.getData().setScale(1.2f);
+                    
+                    // Posição com medalhas para top 3 (sem emojis problemáticos)
+                    String position;
+                    if (i == 0) {
+                        font.setColor(Color.GOLD);        // 1º lugar - Ouro
+                        position = "1°";
+                    } else if (i == 1) {
+                        font.setColor(Color.LIGHT_GRAY);  // 2º lugar - Prata  
+                        position = "2°";
+                    } else if (i == 2) {
+                        font.setColor(Color.ORANGE);      // 3º lugar - Bronze
+                        position = "3°";
+                    } else {
+                        position = String.format("%d°", i + 1);
+                    }
+                    
+                    // Nome do jogador (limitado a 14 caracteres)
+                    String playerName = player.getPlayerName();
+                    if (playerName.length() > 14) {
+                        playerName = playerName.substring(0, 11) + "...";
+                    }
+                    
+                    // Conquistas sem ícones problemáticos
+                    String achievements = String.format("%d/%d", 
+                        player.getUnlockedCount(), AchievementSystem.Achievement.values().length);
+                    
+                    // Taxa de vitória
+                    float winRate = player.getTotalMatches() > 0 ? 
+                        (float) player.getTotalWins() / player.getTotalMatches() * 100 : 0;
+                    String winRateStr = String.format("%.1f%%", winRate);
+                    
+                    // Desenhar cada coluna na posição exata do cabeçalho
+                    font.draw(batch, position, 60, yPos);
+                    font.draw(batch, playerName, 130, yPos);
+                    font.draw(batch, achievements, 280, yPos);
+                    font.draw(batch, String.valueOf(player.getTotalMatches()), 420, yPos);
+                    font.draw(batch, String.valueOf(player.getTotalWins()), 520, yPos);
+                    font.draw(batch, String.valueOf(player.getTotalGoals()), 620, yPos);
+                    font.draw(batch, winRateStr, 700, yPos);
+                }
+                
+                font.getData().setScale(2f);
+                
+                // Mostrar estatísticas gerais
+                float statsY = startY - (maxPlayers * 35) - 30;
+                
+                if (sortedPlayers.size() > maxPlayers) {
+                    font.setColor(Color.GRAY);
+                    font.getData().setScale(1.2f);
+                    drawCenteredText("... e mais " + (sortedPlayers.size() - maxPlayers) + " jogadores cadastrados", 
+                                    WORLD_WIDTH/2, statsY);
+                    statsY -= 25;
+                }
+                
+                // Estatísticas globais
+                font.setColor(Color.CYAN);
+                font.getData().setScale(1.4f);
+                int totalPlayers = sortedPlayers.size();
+                int totalMatches = sortedPlayers.stream().mapToInt(p -> p.getTotalMatches()).sum();
+                int totalGoals = sortedPlayers.stream().mapToInt(p -> p.getTotalGoals()).sum();
+                
+                drawCenteredText("ESTATISTICAS GLOBAIS:", WORLD_WIDTH/2, statsY - 15);
+                font.getData().setScale(1.2f);
+                font.setColor(Color.WHITE);
+                drawCenteredText(String.format("%d Jogadores | %d Partidas | %d Gols Total", 
+                                totalPlayers, totalMatches, totalGoals), WORLD_WIDTH/2, statsY - 35);
+                
+                font.getData().setScale(2f);
+            }
+        } else {
+            // Sistema de conquistas não disponível
+            font.setColor(Color.RED);
+            font.getData().setScale(2.0f);
+            drawCenteredText("❌ Sistema de ranking indisponível", WORLD_WIDTH/2, WORLD_HEIGHT/2);
+            font.getData().setScale(2f);
+        }
+        
+        // Instruções na parte inferior
+        font.setColor(Color.YELLOW);
+        font.getData().setScale(1.5f);
+        drawCenteredText("ESC - Voltar ao Menu Principal", WORLD_WIDTH/2, 40);
+        font.getData().setScale(2f);
+        
+        batch.end();
+    }
     
     private void renderGameOver() {
         // Overlay escuro
