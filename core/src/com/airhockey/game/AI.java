@@ -32,6 +32,13 @@ public class AI {
     private int samePositionCount = 0;
     private boolean forceDirectionChange = false;
     
+    // Detecção avançada de loop de rebote
+    private float[] puckXHistory = new float[4]; // Histórico de 4 posições X (reduzido para detecção mais rápida)
+    private float[] puckYHistory = new float[4]; // Histórico de 4 posições Y
+    private int historyIndexPuck = 0;
+    private float loopCheckTimer = 0f;
+    private float forcedAngleOffset = 0f; // Offset forçado para quebrar loop
+    
     // Detecção de disco parado no campo adversário
     private float stuckPuckTimer = 0f;
     private boolean forceFetchPuck = false;
@@ -45,6 +52,7 @@ public class AI {
         dominanceTimer += deltaTime;
         psychTimer += deltaTime;
         loopDetectionTimer += deltaTime;
+        loopCheckTimer += deltaTime;
         
         float puckX = puck.getX();
         float puckY = puck.getY();
@@ -54,27 +62,77 @@ public class AI {
         float puckDistance = Vector2.dst(puckX, puckY, paddleX, paddleY);
         
         // =====================================================
-        // DETECÇÃO AVANÇADA DE LOOP
-        // Detecta quando disco fica preso na mesma região
+        // DETECÇÃO AVANÇADA DE LOOP DE REBOTE
+        // Detecta quando disco fica preso em ciclo repetitivo
         // =====================================================
+        
+        // Registrar posição do disco no histórico a cada 0.3s (mais rápido)
+        if (loopCheckTimer > 0.3f) {
+            puckXHistory[historyIndexPuck] = puckX;
+            puckYHistory[historyIndexPuck] = puckY;
+            historyIndexPuck = (historyIndexPuck + 1) % puckXHistory.length;
+            loopCheckTimer = 0f;
+            
+            // Analisar se há padrão repetitivo (loop de rebote)
+            // Verifica se as últimas 4 posições formam um padrão (1.2 segundos total)
+            if (historyIndexPuck == 0) { // Completou um ciclo de histórico
+                float avgXChange = 0f;
+                float avgYChange = 0f;
+                
+                // Calcular variação média nas posições
+                for (int i = 1; i < puckXHistory.length; i++) {
+                    avgXChange += Math.abs(puckXHistory[i] - puckXHistory[i-1]);
+                    avgYChange += Math.abs(puckYHistory[i] - puckYHistory[i-1]);
+                }
+                avgXChange /= (puckXHistory.length - 1);
+                avgYChange /= (puckYHistory.length - 1);
+                
+                // DETECÇÃO MAIS SENSÍVEL: Se variação X pequena mas Y tem movimento = LOOP
+                if (avgXChange < 150 && avgYChange > 60 && avgYChange < 300) {
+                    // LOOP DETECTADO! Disco ficando na mesma região
+                    forceDirectionChange = true;
+                    
+                    // Calcular offset AGRESSIVO para quebrar o loop
+                    float avgY = 0f;
+                    for (float y : puckYHistory) avgY += y;
+                    avgY /= puckYHistory.length;
+                    
+                    // OFFSET MAIS AGRESSIVO para garantir mudança
+                    if (avgY > AirHockeyGame.WORLD_HEIGHT * 0.5f) {
+                        forcedAngleOffset = -AirHockeyGame.WORLD_HEIGHT * 0.35f; // Forçar MAIS para baixo
+                    } else {
+                        forcedAngleOffset = AirHockeyGame.WORLD_HEIGHT * 0.35f; // Forçar MAIS para cima
+                    }
+                    
+                    samePositionCount++;
+                    System.out.println("🔄 LOOP DE REBOTE DETECTADO! (detecção rápida após 4 ciclos)");
+                    System.out.println("   AvgX: " + (int)avgXChange + " | AvgY: " + (int)avgYChange);
+                    System.out.println("   Aplicando offset AGRESSIVO: " + (int)forcedAngleOffset);
+                } else {
+                    // Não é loop, resetar gradualmente
+                    if (samePositionCount > 0) {
+                        samePositionCount--;
+                    }
+                    if (samePositionCount == 0) {
+                        forceDirectionChange = false;
+                        forcedAngleOffset = 0f;
+                    }
+                }
+            }
+        }
+        
+        // Sistema antigo de detecção de posição (manter como backup)
         float positionChangeX = Math.abs(puckX - lastPuckX);
         float positionChangeY = Math.abs(puckY - lastPuckY);
         
-        // Verifica a cada 0.5 segundos se o disco está na mesma região
         if (loopDetectionTimer > 0.5f) {
-            // Se disco mudou menos de 100 pixels em X e está repetindo movimento em Y
             if (positionChangeX < 100 && positionChangeY < 80) {
                 samePositionCount++;
-                
-                // Se ficou na mesma região 2x seguidas, FORÇAR mudança
                 if (samePositionCount >= 2) {
                     forceDirectionChange = true;
                     samePositionCount = 0;
-                    System.out.println("🔄 IA detectou LOOP de posição! Forçando mudança drástica...");
+                    System.out.println("🔄 IA detectou LOOP de posição estática!");
                 }
-            } else {
-                samePositionCount = 0;
-                forceDirectionChange = false;
             }
             
             loopDetectionTimer = 0f;
@@ -371,35 +429,69 @@ public class AI {
                 
                 // Se detectou loop, FORÇAR mudança DRÁSTICA para quebrar padrão
                 if (forceDirectionChange) {
-                    // Escolher lado oposto com variação extra
-                    randomOffset = (puckY > AirHockeyGame.WORLD_HEIGHT * 0.5f) ? 
-                                  -AirHockeyGame.WORLD_HEIGHT * 0.35f : 
-                                   AirHockeyGame.WORLD_HEIGHT * 0.35f;
+                    // USAR O OFFSET CALCULADO pela detecção de loop
+                    if (forcedAngleOffset != 0f) {
+                        randomOffset = forcedAngleOffset;
+                        System.out.println("✅ Aplicando offset forçado do loop: " + forcedAngleOffset);
+                    } else {
+                        // Escolher lado oposto com variação extra
+                        randomOffset = (puckY > AirHockeyGame.WORLD_HEIGHT * 0.5f) ? 
+                                      -AirHockeyGame.WORLD_HEIGHT * 0.35f : 
+                                       AirHockeyGame.WORLD_HEIGHT * 0.35f;
+                    }
                     
                     // Adicionar variação aleatória extra para quebrar totalmente o padrão
-                    randomOffset += (float)(Math.random() - 0.5) * 100f;
+                    randomOffset += (float)(Math.random() - 0.5) * 80f;
                     
-                    forceDirectionChange = false;
-                    samePositionCount = 0;
                     System.out.println("✅ Mudança de direção aplicada! Novo alvo Y: " + (AirHockeyGame.WORLD_HEIGHT * 0.5f + randomOffset));
+                    
+                    // Manter flag ativo por alguns frames para garantir mudança
+                    if (samePositionCount == 0) {
+                        forceDirectionChange = false;
+                        forcedAngleOffset = 0f;
+                    }
                 }
                 
                 float goalTargetY = AirHockeyGame.WORLD_HEIGHT * 0.5f + randomOffset;
-                float goalX = 0f; // GOL DO JOGADOR está em X=0
+                float goalX = 0f; // GOL DO JOGADOR está em X=0 (lado ESQUERDO)
                 
-                // Calcular vetor do puck para o gol
+                // GARANTIR que sempre mira no gol ESQUERDO (jogador), NUNCA direita (próprio gol)
+                if (goalX >= puckX) {
+                    goalX = 0f; // Forçar gol esquerdo
+                }
+                
+                // Calcular vetor do puck para o gol DO JOGADOR (esquerda)
                 float dx = goalX - puckX;
                 float dy = goalTargetY - puckY;
                 float angleToGoal = (float)Math.atan2(dy, dx);
                 
-                // Posicionar-se ATRÁS do puck para empurrar em direção ao gol (ULTRA AGRESSIVO)
-                float distanceBehind = 80f + (float)(Math.random() * 30); // 100→80 (mais próximo), 40→30 (menos variação)
-                targetX = puckX - (float)Math.cos(angleToGoal) * distanceBehind;
-                targetY = puckY - (float)Math.sin(angleToGoal) * distanceBehind;
+                // VERIFICAR se o ângulo aponta para a ESQUERDA (gol adversário)
+                // Se cos(angle) > 0, significa que aponta para DIREITA (próprio gol) - CORRIGIR!
+                if (Math.cos(angleToGoal) > 0) {
+                    // Ângulo está apontando para direita, INVERTER para esquerda
+                    angleToGoal = (float)Math.PI - angleToGoal;
+                    System.out.println("⚠️ Ângulo corrigido! Estava apontando para próprio gol.");
+                }
                 
-                // Garantir que está tentando empurrar para a ESQUERDA (gol do jogador)
-                if (targetX > puckX) {
-                    targetX = puckX - 60; // 80→60 (mais próximo)
+                // Posicionar-se ATRÁS do puck para empurrar em direção ao gol
+                float distanceBehind = 80f + (float)(Math.random() * 30);
+                
+                // SE EM LOOP, posicionar mais DESLOCADO LATERALMENTE para mudar ângulo
+                float lateralOffset = 0f;
+                if (forceDirectionChange && forcedAngleOffset != 0f) {
+                    // Adicionar deslocamento lateral significativo
+                    lateralOffset = (forcedAngleOffset > 0) ? 60f : -60f;
+                    System.out.println("   Adicionando deslocamento lateral: " + lateralOffset);
+                }
+                
+                targetX = puckX - (float)Math.cos(angleToGoal) * distanceBehind;
+                targetY = puckY - (float)Math.sin(angleToGoal) * distanceBehind + lateralOffset;
+                
+                // VERIFICAÇÃO CRÍTICA: Garantir que targetX está à ESQUERDA do disco
+                // Se targetX > puckX, significa que vai empurrar para DIREITA (próprio gol) - CORRIGIR!
+                if (targetX >= puckX - 20) {
+                    targetX = puckX - 80; // Forçar posição bem à DIREITA do disco para empurrar à ESQUERDA
+                    System.out.println("🚫 Posição corrigida! IA estava posicionada para empurrar ao próprio gol.");
                 }
                 
                 // Super velocidade no ataque - invade MUITO mais
@@ -442,18 +534,49 @@ public class AI {
             if (puckVel.len() < 150 && puckX < AirHockeyGame.WORLD_WIDTH * 0.65f) { // Condições mais amplas!
                 // CALCULAR posição VARIADA para empurrar para o gol
                 float randomYOffset = (float)(Math.random() - 0.5) * AirHockeyGame.WORLD_HEIGHT * 0.35f;
-                float goalTargetY = AirHockeyGame.WORLD_HEIGHT * 0.5f + randomYOffset;
-                float goalX = 0f; // GOL DO JOGADOR
                 
-                // Calcular ângulo para o gol com variação
+                // APLICAR OFFSET DE LOOP se detectado
+                if (forceDirectionChange && forcedAngleOffset != 0f) {
+                    randomYOffset = forcedAngleOffset + (float)(Math.random() - 0.5) * 60f;
+                    System.out.println("🎯 Hunt mode: Aplicando offset anti-loop: " + randomYOffset);
+                }
+                
+                float goalTargetY = AirHockeyGame.WORLD_HEIGHT * 0.5f + randomYOffset;
+                float goalX = 0f; // GOL DO JOGADOR está em X=0 (ESQUERDA)
+                
+                // GARANTIR que sempre mira no gol ESQUERDO
+                if (goalX >= puckX) {
+                    goalX = 0f;
+                }
+                
+                // Calcular ângulo para o gol DO JOGADOR (esquerda)
                 float dx = goalX - puckX;
                 float dy = goalTargetY - puckY;
                 float angleToGoal = (float)Math.atan2(dy, dx);
                 
+                // VERIFICAR se o ângulo aponta para a ESQUERDA
+                if (Math.cos(angleToGoal) > 0) {
+                    angleToGoal = (float)Math.PI - angleToGoal;
+                    System.out.println("⚠️ Hunt: Ângulo corrigido para gol adversário!");
+                }
+                
                 // Posicionar ATRÁS do puck para empurrar em direção ao gol
                 float distanceVariation = 60 + (float)(Math.random() * 30);
+                
+                // Adicionar deslocamento lateral se em loop
+                float lateralOffset = 0f;
+                if (forceDirectionChange && forcedAngleOffset != 0f) {
+                    lateralOffset = (forcedAngleOffset > 0) ? 50f : -50f;
+                }
+                
                 targetX = puckX - (float)Math.cos(angleToGoal) * distanceVariation;
-                targetY = puckY - (float)Math.sin(angleToGoal) * distanceVariation;
+                targetY = puckY - (float)Math.sin(angleToGoal) * distanceVariation + lateralOffset;
+                
+                // VERIFICAÇÃO CRÍTICA: Garantir que está à ESQUERDA do disco
+                if (targetX >= puckX - 20) {
+                    targetX = puckX - 75;
+                    System.out.println("🚫 Hunt: Posição corrigida para empurrar ao gol adversário!");
+                }
                 
                 // Garantir que vai empurrar para a ESQUERDA (gol)
                 targetX = Math.max(targetX, AirHockeyGame.WORLD_WIDTH * 0.4f);
@@ -482,20 +605,39 @@ public class AI {
         }
         
         // =====================================================
-        // PROTEÇÃO CRÍTICA FINAL - NUNCA IR À DIREITA DO DISCO!
+        // PROTEÇÃO CRÍTICA FINAL - NUNCA EMPURRAR PARA O PRÓPRIO GOL!
         // =====================================================
-        // Se targetX está à direita do disco OU muito próximo, REPOSICIONAR à esquerda
-        // Mas permitir se estiver defendendo (disco vindo em direção ao gol da IA)
+        // Gol da IA está em X = WORLD_WIDTH (direita)
+        // Gol do JOGADOR está em X = 0 (esquerda)
+        // IA deve SEMPRE empurrar disco para ESQUERDA (X menor)
+        
+        // Verificar se está defendendo (disco vindo rápido para o gol da IA)
         boolean diskComingToAI = puckVel.x > 100 && puckX > AirHockeyGame.WORLD_WIDTH * 0.6f;
         
-        if (targetX > puckX - 50 && !diskComingToAI) {
-            // Reposicionar à esquerda do disco de forma inteligente
-            float safeX = Math.min(puckX - 100, AirHockeyGame.WORLD_WIDTH * 0.7f);
-            targetX = safeX;
+        // REGRA CRÍTICA: Se não está defendendo, NUNCA ficar à ESQUERDA ou ATRÁS do disco
+        if (!diskComingToAI) {
+            // Se targetX < puckX, significa que IA ficaria à ESQUERDA do disco
+            // Isso faria ela empurrar o disco para DIREITA (próprio gol) - PROIBIDO!
+            if (targetX < puckX + 30) {
+                // Reposicionar à DIREITA do disco para empurrar à ESQUERDA
+                float safeX = puckX + 100; // 100px à DIREITA do disco
+                
+                // Mas não muito longe (limite do campo da IA)
+                targetX = Math.min(safeX, AirHockeyGame.WORLD_WIDTH * 0.85f);
+                
+                System.out.println("🚫 CRÍTICO: IA estava à esquerda do disco! Reposicionada à DIREITA.");
+                System.out.println("   Disco X: " + (int)puckX + " | Nova IA X: " + (int)targetX);
+            }
+        }
+        
+        // VERIFICAÇÃO ADICIONAL: Se targetX está à direita do disco E muito próximo
+        // pode empurrar para o próprio gol também
+        if (targetX > puckX - 50 && targetX < puckX + 30 && !diskComingToAI) {
+            // Zona perigosa! Reposicionar com segurança à DIREITA do disco
+            targetX = Math.min(puckX + 90, AirHockeyGame.WORLD_WIDTH * 0.8f);
             
-            // Log apenas ocasionalmente para não poluir console
-            if (Math.random() < 0.05) {
-                System.out.println("🚫 IA ajustada para não empurrar disco ao próprio gol");
+            if (Math.random() < 0.1) {
+                System.out.println("⚠️ IA em zona perigosa! Reposicionada com segurança.");
             }
         }
         
@@ -575,10 +717,28 @@ public class AI {
         lastPuckDistance = 0f;
         stuckPuckTimer = 0f;
         forceFetchPuck = false;
+        
+        // Resetar histórico de movimento do jogador
         for (int i = 0; i < playerMovementHistory.length; i++) {
             playerMovementHistory[i] = 0f;
         }
         historyIndex = 0;
+        
+        // Resetar detecção de loop
+        lastPuckX = 0f;
+        lastPuckY = 0f;
+        loopDetectionTimer = 0f;
+        samePositionCount = 0;
+        forceDirectionChange = false;
+        
+        // Resetar histórico de loop de rebote
+        for (int i = 0; i < puckXHistory.length; i++) {
+            puckXHistory[i] = 0f;
+            puckYHistory[i] = 0f;
+        }
+        historyIndexPuck = 0;
+        loopCheckTimer = 0f;
+        forcedAngleOffset = 0f;
     }
     
     // Getters para debug

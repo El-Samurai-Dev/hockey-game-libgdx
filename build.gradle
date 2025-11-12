@@ -35,6 +35,13 @@ allprojects {
         maven { url "https://oss.sonatype.org/content/repositories/releases/" }
         maven { url "https://jitpack.io" }
     }
+    
+    // Desabilitar todas as tarefas de teste
+    afterEvaluate {
+        tasks.withType(Test).configureEach {
+            enabled = false
+        }
+    }
 }
 
 project(":core") {

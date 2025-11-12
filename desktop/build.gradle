@@ -40,4 +40,20 @@ application {
     ]
 }
 
+// Tarefa para gerar JAR executavel
+tasks.register('dist', Jar) {
+    dependsOn classes
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    manifest {
+        attributes(
+            'Main-Class': 'com.airhockey.game.DesktopLauncher'
+        )
+    }
+    archiveBaseName = 'AirHockeyGame'
+    from sourceSets.main.output
+    from {
+        configurations.runtimeClasspath.collect { it.isDirectory() ? it : zipTree(it) }
+    }
+}
+
 

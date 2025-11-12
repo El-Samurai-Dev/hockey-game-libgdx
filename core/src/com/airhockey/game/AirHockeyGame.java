@@ -26,6 +26,7 @@ public class AirHockeyGame extends ApplicationAdapter {
     // Estados do jogo
     public enum GameState {
         MENU_PRINCIPAL,
+        MENU_MODOS_JOGO,
         MENU_CONFIGURACOES,
         MENU_NOMES,
         MENU_CORES,
@@ -95,6 +96,14 @@ public class AirHockeyGame extends ApplicationAdapter {
     // Sistema de tempo
     private float gameTime = 0f;
     private boolean timerActive = false;
+    
+    // Golden Goal mode
+    private boolean goldenGoalActive = false;
+    
+    // Sistema de reset automático do disco
+    private float stuckPuckTimer = 0f;
+    private static final float STUCK_PUCK_THRESHOLD = 3.0f; // 3 segundos parado
+    private Vector2 lastPuckPosition = new Vector2();
     
     // Efeitos visuais
     private float goalFlashTime = 0f;
@@ -228,6 +237,9 @@ public class AirHockeyGame extends ApplicationAdapter {
             case MENU_PRINCIPAL:
                 renderMainMenu();
                 break;
+            case MENU_MODOS_JOGO:
+                renderGameModeMenu();
+                break;
             case MENU_CONFIGURACOES:
                 renderConfigMenu();
                 break;
@@ -354,6 +366,12 @@ public class AirHockeyGame extends ApplicationAdapter {
         }
         if (gameMode != null) {
             gameMode.updateSurvivalSpeed(deltaTime);
+            
+            // Aplicar multiplicador de velocidade do modo SURVIVAL
+            if (gameMode.getCurrentMode() == GameMode.Mode.SURVIVAL && puck != null) {
+                float survivalMultiplier = gameMode.getSurvivalSpeedMultiplier();
+                puck.setSpeedMultiplier(puckSpeed * survivalMultiplier);
+            }
         }
         
         // Atualizar cronômetro
@@ -379,6 +397,35 @@ public class AirHockeyGame extends ApplicationAdapter {
             if (particleSystem != null) {
                 particleSystem.addPuckTrail(puck.getX(), puck.getY(), puck.getSpeed(), getPuckColor());
             }
+            
+            // Sistema anti-travamento: Detectar disco parado no campo da IA
+            float puckSpeed = puck.getSpeed();
+            float puckX = puck.getX();
+            boolean puckInAIField = puckX > (WORLD_WIDTH / 2);
+            boolean puckIsStopped = puckSpeed < 50f; // Threshold baixo para detectar velocidade mínima
+            
+            if (puckInAIField && puckIsStopped) {
+                // Verificar se o disco realmente não está se movendo
+                float distMoved = lastPuckPosition.dst(puck.getX(), puck.getY());
+                
+                if (distMoved < 5f) { // Menos de 5 pixels de movimento
+                    stuckPuckTimer += deltaTime;
+                    
+                    if (stuckPuckTimer >= STUCK_PUCK_THRESHOLD) {
+                        // Reset do disco para o centro
+                        puck.reset(WORLD_WIDTH / 2, WORLD_HEIGHT / 2);
+                        System.out.println("🔄 Disco preso no campo da IA - resetado para o centro!");
+                        stuckPuckTimer = 0f;
+                    }
+                } else {
+                    stuckPuckTimer = 0f; // Reset timer se houve movimento
+                }
+            } else {
+                stuckPuckTimer = 0f; // Reset timer se condições não satisfeitas
+            }
+            
+            // Atualizar última posição
+            lastPuckPosition.set(puck.getX(), puck.getY());
             
             // Colisões
             if (player1 != null) {
@@ -415,8 +462,52 @@ public class AirHockeyGame extends ApplicationAdapter {
         
         // Verificar fim de jogo
         if (score != null && score.isGameFinished()) {
-            currentState = GameState.GAME_OVER;
-            timerActive = false;
+            // Verificar Golden Goal (empate + modo Golden Goal)
+            if (gameMode != null && gameMode.getCurrentMode() == GameMode.Mode.GOLDEN_GOAL) {
+                int p1Score = score.getPlayer1Points();
+                int p2Score = score.getPlayer2Points();
+                
+                if (p1Score == p2Score && !goldenGoalActive) {
+                    // Empate! Ativar Golden Goal
+                    goldenGoalActive = true;
+                    timerActive = true; // Continua o jogo sem limite de tempo
+                    System.out.println("⚡ GOLDEN GOAL ATIVADO! Próximo gol decide!");
+                    System.out.println("⏰ Sem limite de tempo - o jogo continua!");
+                    // Não termina o jogo, continua jogando
+                    return;
+                } else if (!goldenGoalActive) {
+                    // Terminou sem empate
+                    currentState = GameState.GAME_OVER;
+                    timerActive = false;
+                }
+            }
+            // Para modos de série (Melhor de 3/5), verificar se a série está completa
+            else if (gameMode != null && gameMode.getCurrentMode().isSeries()) {
+                // Determinar vencedor da partida
+                boolean player1Won = score.getPlayer1Points() > score.getPlayer2Points();
+                gameMode.onMatchEnd(player1Won);
+                
+                if (gameMode.isSeriesComplete()) {
+                    // Série completa - mostrar vencedor da série
+                    currentState = GameState.GAME_OVER;
+                    timerActive = false;
+                    System.out.println("🏆 SÉRIE COMPLETA! Vencedor: " + gameMode.getSeriesWinner());
+                    System.out.println("📊 Placar da série: " + gameMode.getSeriesScore());
+                } else {
+                    // Próxima partida da série
+                    System.out.println("📊 Placar da série: " + gameMode.getSeriesScore());
+                    System.out.println("🔄 Próxima partida começando...");
+                    // Reiniciar partida mas manter placar da série
+                    resetPositions();
+                    score.reset();
+                    gameTime = 0f;
+                    timerActive = true;
+                }
+            } else {
+                // Modo normal ou fim de série
+                currentState = GameState.GAME_OVER;
+                timerActive = false;
+            }
             
             // Verificar e atualizar recorde de maior goleada (formato: "10 a 3")
             int p1Points = score.getPlayer1Points();
@@ -494,6 +585,20 @@ public class AirHockeyGame extends ApplicationAdapter {
                 achievementSystem.onOpponentGoal();
             }
         }
+        
+        // Verificar modo SUDDEN DEATH
+        if (gameMode != null && gameMode.getCurrentMode() == GameMode.Mode.SUDDEN_DEATH) {
+            System.out.println("💀 SUDDEN DEATH - Primeiro gol vence!");
+            currentState = GameState.GAME_OVER;
+        }
+        
+        // Verificar Golden Goal ativo (durante morte súbita após empate)
+        if (goldenGoalActive) {
+            System.out.println("⚡⭐ GOLDEN GOAL! " + scorerName + " vence!");
+            currentState = GameState.GAME_OVER;
+            timerActive = false;
+            goldenGoalActive = false;
+        }
     }
     
     private void playGoalSound() {
@@ -560,6 +665,22 @@ public class AirHockeyGame extends ApplicationAdapter {
         updateDifficulty();
         updatePuckSpeed();
         
+        // Aplicar configurações do modo de jogo
+        if (gameMode != null) {
+            GameMode.Mode mode = gameMode.getCurrentMode();
+            
+            // Ajustar velocidade baseado no modo
+            if (mode == GameMode.Mode.SURVIVAL) {
+                puckSpeed = 1.0f; // Começa normal, aumenta com o tempo
+            } else if (mode == GameMode.Mode.TIME_ATTACK) {
+                puckSpeed = 1.3f; // Mais rápido para time attack
+            }
+            
+            // Log do modo selecionado
+            System.out.println("🎮 Modo de jogo: " + mode.getName());
+            System.out.println("📝 " + mode.getDescription());
+        }
+        
         // Configurar controles dos paddles
         if (player1 != null) {
             player1.setControlledByAI(false); // Jogador 1 sempre controlado pelo usuário
@@ -582,6 +703,11 @@ public class AirHockeyGame extends ApplicationAdapter {
         gameTime = 0f;
         timerActive = true;
         gameStarted = true;
+        goldenGoalActive = false; // Resetar Golden Goal
+        stuckPuckTimer = 0f; // Resetar timer de disco preso
+        if (puck != null) {
+            lastPuckPosition.set(puck.getX(), puck.getY());
+        }
         
         // Resetar novos sistemas
         if (particleSystem != null) {
@@ -595,6 +721,11 @@ public class AirHockeyGame extends ApplicationAdapter {
         }
         if (activePowerUps != null) {
             activePowerUps.clear();
+        }
+        
+        // Resetar série de partidas (importante para Melhor de 3/5)
+        if (gameMode != null) {
+            gameMode.resetSeries();
         }
         
         // Iniciar música do jogo
@@ -714,7 +845,7 @@ public class AirHockeyGame extends ApplicationAdapter {
         
         // "1 - SINGLE PLAYER"
         font.setColor(Color.GREEN);
-        drawCenteredText("1 - SINGLE PLAYER", WORLD_WIDTH/2, WORLD_HEIGHT/2 + 60);
+        drawCenteredText("1 - SINGLE PLAYER (Escolher Modo)", WORLD_WIDTH/2, WORLD_HEIGHT/2 + 60);
         
         // "2 - MULTIPLAYER"
         font.setColor(Color.CYAN);
@@ -737,6 +868,57 @@ public class AirHockeyGame extends ApplicationAdapter {
         drawCenteredText("Dificuldade: " + getDifficultyName() + " | Velocidade: " + getSpeedName(), 
                         WORLD_WIDTH/2, WORLD_HEIGHT/2 - 160);
         drawCenteredText(player1Name + " vs " + player2Name, WORLD_WIDTH/2, WORLD_HEIGHT/2 - 190);
+        
+        batch.end();
+    }
+    
+    private void renderGameModeMenu() {
+        // Menu de seleção de modo de jogo
+        batch.begin();
+        
+        // Título
+        font.setColor(Color.WHITE);
+        drawCenteredText("=== ESCOLHA O MODO DE JOGO ===", WORLD_WIDTH/2, WORLD_HEIGHT/2 + 220);
+        
+        // Modos disponíveis
+        font.setColor(Color.GREEN);
+        drawCenteredText("1 - NORMAL", WORLD_WIDTH/2, WORLD_HEIGHT/2 + 150);
+        font.setColor(Color.LIGHT_GRAY);
+        drawCenteredText("2 minutos, ganha quem fizer mais gols", WORLD_WIDTH/2, WORLD_HEIGHT/2 + 130);
+        
+        font.setColor(Color.CYAN);
+        drawCenteredText("2 - TIME ATTACK", WORLD_WIDTH/2, WORLD_HEIGHT/2 + 90);
+        font.setColor(Color.LIGHT_GRAY);
+        drawCenteredText("Maximo de gols em 1 minuto", WORLD_WIDTH/2, WORLD_HEIGHT/2 + 70);
+        
+        font.setColor(Color.ORANGE);
+        drawCenteredText("3 - SURVIVAL", WORLD_WIDTH/2, WORLD_HEIGHT/2 + 30);
+        font.setColor(Color.LIGHT_GRAY);
+        drawCenteredText("Velocidade aumenta gradualmente", WORLD_WIDTH/2, WORLD_HEIGHT/2 + 10);
+        
+        font.setColor(Color.RED);
+        drawCenteredText("4 - SUDDEN DEATH", WORLD_WIDTH/2, WORLD_HEIGHT/2 - 30);
+        font.setColor(Color.LIGHT_GRAY);
+        drawCenteredText("Primeiro gol vence!", WORLD_WIDTH/2, WORLD_HEIGHT/2 - 50);
+        
+        font.setColor(Color.MAGENTA);
+        drawCenteredText("5 - MELHOR DE 3", WORLD_WIDTH/2, WORLD_HEIGHT/2 - 90);
+        font.setColor(Color.LIGHT_GRAY);
+        drawCenteredText("Vence quem ganhar 2 partidas", WORLD_WIDTH/2, WORLD_HEIGHT/2 - 110);
+        
+        font.setColor(Color.YELLOW);
+        drawCenteredText("6 - MELHOR DE 5", WORLD_WIDTH/2, WORLD_HEIGHT/2 - 150);
+        font.setColor(Color.LIGHT_GRAY);
+        drawCenteredText("Vence quem ganhar 3 partidas", WORLD_WIDTH/2, WORLD_HEIGHT/2 - 170);
+        
+        font.setColor(Color.GOLD);
+        drawCenteredText("7 - GOLDEN GOAL", WORLD_WIDTH/2, WORLD_HEIGHT/2 - 210);
+        font.setColor(Color.LIGHT_GRAY);
+        drawCenteredText("Empate? Proximo gol decide!", WORLD_WIDTH/2, WORLD_HEIGHT/2 - 230);
+        
+        // Instruções
+        font.setColor(Color.WHITE);
+        drawCenteredText("ESC - Voltar ao Menu Principal", WORLD_WIDTH/2, 50);
         
         batch.end();
     }
@@ -922,6 +1104,50 @@ public class AirHockeyGame extends ApplicationAdapter {
                 glyphLayout.setText(font, timeText);
                 font.draw(batch, timeText, (WORLD_WIDTH - glyphLayout.width) / 2, WORLD_HEIGHT - 30);
                 font.getData().setScale(2f); // Restaurar tamanho
+            }
+            
+            // Mostrar nome do modo de jogo
+            if (gameMode != null) {
+                font.setColor(Color.YELLOW);
+                font.getData().setScale(1.5f);
+                String modeText = "MODO: " + gameMode.getCurrentMode().getName();
+                glyphLayout.setText(font, modeText);
+                font.draw(batch, modeText, (WORLD_WIDTH - glyphLayout.width) / 2, WORLD_HEIGHT - 60);
+                font.getData().setScale(2f);
+                
+                // Indicador especial para SURVIVAL (mostrar multiplicador de velocidade)
+                if (gameMode.getCurrentMode() == GameMode.Mode.SURVIVAL) {
+                    font.setColor(Color.ORANGE);
+                    font.getData().setScale(1.2f);
+                    String speedText = String.format("Velocidade: %.1fx", gameMode.getSurvivalSpeedMultiplier());
+                    glyphLayout.setText(font, speedText);
+                    font.draw(batch, speedText, (WORLD_WIDTH - glyphLayout.width) / 2, WORLD_HEIGHT - 85);
+                    font.getData().setScale(2f);
+                }
+                
+                // Mostrar placar da série para modos Melhor de 3/5
+                if (gameMode.getCurrentMode().isSeries()) {
+                    font.setColor(Color.CYAN);
+                    font.getData().setScale(1.8f);
+                    String seriesText = "SERIE: " + gameMode.getSeriesScore();
+                    glyphLayout.setText(font, seriesText);
+                    font.draw(batch, seriesText, (WORLD_WIDTH - glyphLayout.width) / 2, WORLD_HEIGHT - 90);
+                    font.getData().setScale(2f);
+                }
+            }
+            
+            // Indicador GOLDEN GOAL ativo (pisca)
+            if (goldenGoalActive) {
+                // Piscar efeito
+                float blinkTime = (System.currentTimeMillis() / 300) % 2;
+                if (blinkTime == 0) {
+                    font.setColor(Color.GOLD);
+                    font.getData().setScale(2.5f);
+                    String goldenText = "⚡ GOLDEN GOAL ⚡";
+                    glyphLayout.setText(font, goldenText);
+                    font.draw(batch, goldenText, (WORLD_WIDTH - glyphLayout.width) / 2, WORLD_HEIGHT / 2);
+                    font.getData().setScale(2f);
+                }
             }
             
             batch.end();
@@ -1199,9 +1425,10 @@ public class AirHockeyGame extends ApplicationAdapter {
     private void handleMenuInput() {
         if (currentState == GameState.MENU_PRINCIPAL) {
             if (Gdx.input.isKeyJustPressed(Input.Keys.NUM_1)) {
-                startGame(true);
+                currentState = GameState.MENU_MODOS_JOGO; // Vai para seleção de modo
+                singlePlayerMode = true; // Define single player por padrão
             } else if (Gdx.input.isKeyJustPressed(Input.Keys.NUM_2)) {
-                startGame(false);
+                startGame(false); // Multiplayer direto
             } else if (Gdx.input.isKeyJustPressed(Input.Keys.NUM_3)) {
                 currentState = GameState.MENU_CONFIGURACOES;
             } else if (Gdx.input.isKeyJustPressed(Input.Keys.NUM_4)) {
@@ -1209,7 +1436,34 @@ public class AirHockeyGame extends ApplicationAdapter {
             } else if (Gdx.input.isKeyJustPressed(Input.Keys.NUM_5)) {
                 currentState = GameState.MENU_CORES;
             } else if (Gdx.input.isKeyJustPressed(Input.Keys.SPACE)) {
+                currentState = GameState.MENU_MODOS_JOGO; // Atalho para seleção de modo
+                singlePlayerMode = true;
+            }
+        } else if (currentState == GameState.MENU_MODOS_JOGO) {
+            // Menu de seleção de modo de jogo
+            if (Gdx.input.isKeyJustPressed(Input.Keys.NUM_1)) {
+                gameMode.setMode(GameMode.Mode.NORMAL);
                 startGame(true);
+            } else if (Gdx.input.isKeyJustPressed(Input.Keys.NUM_2)) {
+                gameMode.setMode(GameMode.Mode.TIME_ATTACK);
+                startGame(true);
+            } else if (Gdx.input.isKeyJustPressed(Input.Keys.NUM_3)) {
+                gameMode.setMode(GameMode.Mode.SURVIVAL);
+                startGame(true);
+            } else if (Gdx.input.isKeyJustPressed(Input.Keys.NUM_4)) {
+                gameMode.setMode(GameMode.Mode.SUDDEN_DEATH);
+                startGame(true);
+            } else if (Gdx.input.isKeyJustPressed(Input.Keys.NUM_5)) {
+                gameMode.setMode(GameMode.Mode.BEST_OF_3);
+                startGame(true);
+            } else if (Gdx.input.isKeyJustPressed(Input.Keys.NUM_6)) {
+                gameMode.setMode(GameMode.Mode.BEST_OF_5);
+                startGame(true);
+            } else if (Gdx.input.isKeyJustPressed(Input.Keys.NUM_7)) {
+                gameMode.setMode(GameMode.Mode.GOLDEN_GOAL);
+                startGame(true);
+            } else if (Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)) {
+                currentState = GameState.MENU_PRINCIPAL; // Volta ao menu principal
             }
         } else if (currentState == GameState.MENU_CORES) {
             if (Gdx.input.isKeyJustPressed(Input.Keys.Q)) {
@@ -1332,7 +1586,21 @@ public class AirHockeyGame extends ApplicationAdapter {
         font.setColor(Color.YELLOW);
         drawCenteredText("PARTIDA ENCERRADA", WORLD_WIDTH/2, WORLD_HEIGHT/2 + 100);
         
-        if (score != null) {
+        // Se for modo de série, mostrar vencedor da série
+        if (gameMode != null && gameMode.getCurrentMode().isSeries()) {
+            font.setColor(Color.GOLD);
+            font.getData().setScale(2.5f);
+            drawCenteredText("🏆 VENCEDOR DA SERIE 🏆", WORLD_WIDTH/2, WORLD_HEIGHT/2 + 50);
+            font.getData().setScale(2f);
+            
+            font.setColor(Color.WHITE);
+            font.getData().setScale(2.2f);
+            drawCenteredText(gameMode.getSeriesWinner(), WORLD_WIDTH/2, WORLD_HEIGHT/2);
+            font.getData().setScale(2f);
+            
+            font.setColor(Color.CYAN);
+            drawCenteredText("Placar da Serie: " + gameMode.getSeriesScore(), WORLD_WIDTH/2, WORLD_HEIGHT/2 - 50);
+        } else if (score != null) {
             font.setColor(Color.WHITE);
             drawCenteredText("VENCEDOR: " + score.getWinner(), WORLD_WIDTH/2, WORLD_HEIGHT/2 + 40);
         }
@@ -1340,16 +1608,16 @@ public class AirHockeyGame extends ApplicationAdapter {
         // Mostrar recorde de maior goleada (formato: "10 a 3")
         if (biggestWinScore > 0) {
             font.setColor(Color.GOLD);
-            drawCenteredText("MAIOR GOLEADA: " + biggestWinScore + " a " + biggestLoseScore, WORLD_WIDTH/2, WORLD_HEIGHT/2 - 20);
+            drawCenteredText("MAIOR GOLEADA: " + biggestWinScore + " a " + biggestLoseScore, WORLD_WIDTH/2, WORLD_HEIGHT/2 - 100);
             font.setColor(Color.CYAN);
-            drawCenteredText("Realizada por: " + biggestWinPlayer, WORLD_WIDTH/2, WORLD_HEIGHT/2 - 60);
+            drawCenteredText("Realizada por: " + biggestWinPlayer, WORLD_WIDTH/2, WORLD_HEIGHT/2 - 140);
         }
         
         font.setColor(Color.GREEN);
-        drawCenteredText("R - REINICIAR", WORLD_WIDTH/2, WORLD_HEIGHT/2 - 120);
+        drawCenteredText("R - REINICIAR", WORLD_WIDTH/2, WORLD_HEIGHT/2 - 180);
         
         font.setColor(Color.YELLOW);
-        drawCenteredText("ESC - MENU PRINCIPAL", WORLD_WIDTH/2, WORLD_HEIGHT/2 - 160);
+        drawCenteredText("ESC - MENU PRINCIPAL", WORLD_WIDTH/2, WORLD_HEIGHT/2 - 220);
         
         batch.end();
     }
